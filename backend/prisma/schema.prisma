@@ -1,0 +1,262 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Enums ────────────────────────────────────────────────────────────────────
+
+enum UserRole {
+  admin
+  student
+}
+
+enum Track {
+  SoftwareDev
+  UIUXDesign
+  DataAnalysis
+  ProductManagement
+}
+
+enum TeamMemberRole {
+  ScrumMaster
+  TechLead
+  Developer
+  JuniorDev
+  ClientLiaison
+}
+
+enum AssignmentStatus {
+  Active
+  Completed
+  Paused
+}
+
+enum SprintStatus {
+  Planning
+  Active
+  Review
+  Done
+}
+
+enum TaskStatus {
+  Todo
+  InProgress
+  InReview
+  Done
+}
+
+enum MeetingType {
+  SprintKickoff
+  ClientMeeting
+  Standup
+  MentorSession
+  DemoDay
+}
+
+enum CompanyPlan {
+  Free
+  Paid
+  Premium
+}
+
+enum HireRequestStatus {
+  Pending
+  Accepted
+  Rejected
+}
+
+// ─── Models ───────────────────────────────────────────────────────────────────
+
+model User {
+  id          String   @id @default(cuid())
+  clerkUserId String   @unique
+  email       String   @unique
+  name        String
+  bio         String?
+  githubUrl   String?
+  linkedinUrl String?
+  role        UserRole @default(student)
+  level       Int      @default(1)
+  track       Track
+  xp          Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  teamMemberships TeamMember[]
+  assignedTasks   Task[]         @relation("TaskAssignee")
+  standups        StandupPost[]
+  hireRequests    HireRequest[]  @relation("HireRequestStudent")
+}
+
+model Company {
+  id        String      @id @default(cuid())
+  name      String
+  email     String      @unique
+  plan      CompanyPlan @default(Free)
+  createdAt DateTime    @default(now())
+
+  hireRequests HireRequest[]
+}
+
+model HireRequest {
+  id        String            @id @default(cuid())
+  companyId String
+  studentId String
+  status    HireRequestStatus @default(Pending)
+  message   String
+  createdAt DateTime          @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  student User    @relation("HireRequestStudent", fields: [studentId], references: [id], onDelete: Cascade)
+}
+
+model Team {
+  id        String   @id @default(cuid())
+  name      String
+  projectId String?
+  createdAt DateTime @default(now())
+
+  members     TeamMember[]
+  assignments ProjectAssignment[]
+}
+
+model TeamMember {
+  id     String         @id @default(cuid())
+  teamId String
+  userId String
+  role   TeamMemberRole
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, userId])
+}
+
+model Project {
+  id                      String   @id @default(cuid())
+  title                   String
+  level                   Int
+  track                   Track
+  description             String
+  durationSprints         Int
+  clientBrief             String?
+  technicalRequirements   String?
+  acceptanceCriteria      String?
+  clientPersonaJson       Json?
+  createdAt               DateTime @default(now())
+
+  assignments ProjectAssignment[]
+}
+
+model ProjectAssignment {
+  id        String           @id @default(cuid())
+  teamId    String
+  projectId String
+  status    AssignmentStatus @default(Active)
+  startDate DateTime
+  endDate   DateTime?
+  createdAt DateTime         @default(now())
+
+  team    Team    @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  sprints         Sprint[]
+  wikiPages       WikiPage[]
+  clientMessages  ClientMessage[]
+  meetings        Meeting[]
+  sprintFeedbacks SprintFeedback[]
+}
+
+model Sprint {
+  id                  String       @id @default(cuid())
+  projectAssignmentId String
+  number              Int
+  startDate           DateTime
+  endDate             DateTime
+  status              SprintStatus @default(Planning)
+
+  assignment ProjectAssignment @relation(fields: [projectAssignmentId], references: [id], onDelete: Cascade)
+
+  tasks          Task[]
+  standups       StandupPost[]
+  sprintFeedback SprintFeedback?
+
+  @@unique([projectAssignmentId, number])
+}
+
+model Task {
+  id          String     @id @default(cuid())
+  sprintId    String
+  title       String
+  assigneeId  String?
+  status      TaskStatus @default(Todo)
+  storyPoints Int?
+  sortOrder   Int        @default(0)
+  completedAt DateTime?
+  createdAt   DateTime   @default(now())
+
+  sprint   Sprint @relation(fields: [sprintId], references: [id], onDelete: Cascade)
+  assignee User?  @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+}
+
+model StandupPost {
+  id        String   @id @default(cuid())
+  userId    String
+  sprintId  String
+  done      String
+  doing     String
+  blocked   String?
+  createdAt DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sprint Sprint @relation(fields: [sprintId], references: [id], onDelete: Cascade)
+}
+
+model WikiPage {
+  id                  String   @id @default(cuid())
+  projectAssignmentId String
+  title               String
+  content             Json
+  updatedAt           DateTime @updatedAt
+
+  assignment ProjectAssignment @relation(fields: [projectAssignmentId], references: [id], onDelete: Cascade)
+}
+
+model ClientMessage {
+  id                  String   @id @default(cuid())
+  projectAssignmentId String
+  role                String   // "user" | "assistant"
+  content             String
+  createdAt           DateTime @default(now())
+
+  assignment ProjectAssignment @relation(fields: [projectAssignmentId], references: [id], onDelete: Cascade)
+}
+
+model Meeting {
+  id                  String      @id @default(cuid())
+  projectAssignmentId String
+  roomUrl             String
+  scheduledAt         DateTime
+  recordingUrl        String?
+  type                MeetingType
+  createdAt           DateTime    @default(now())
+
+  assignment ProjectAssignment @relation(fields: [projectAssignmentId], references: [id], onDelete: Cascade)
+}
+
+model SprintFeedback {
+  id                  String   @id @default(cuid())
+  sprintId            String   @unique
+  projectAssignmentId String
+  score               Int
+  wentWell            Json
+  improve             Json
+  summary             String
+  createdAt           DateTime @default(now())
+
+  sprint     Sprint            @relation(fields: [sprintId], references: [id], onDelete: Cascade)
+  assignment ProjectAssignment @relation(fields: [projectAssignmentId], references: [id], onDelete: Cascade)
+}
